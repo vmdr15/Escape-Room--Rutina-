@@ -1,31 +1,39 @@
 const timeLabels = ["Mañana", "Tarde", "Noche"];
 const statusMap = [
-  { label: "Batería 78%", color: "#7fe7d1" },
-  { label: "Temp 21°", color: "#f5d57a" },
+  { label: "Batería 78%", color: "#8ef7c2" },
+  { label: "Temp 21°", color: "#f6d570" },
   { label: "Estrés alto", color: "#ffb26b" }
 ];
 
-const inventoryState = {
-  items: ["Llave", "Tarjeta"],
-  selected: null
+const state = {
+  screen: "menu",
+  mode: "look",
+  timeIndex: 0,
+  selectedInventory: null,
+  inventory: ["Llave", "Tarjeta"],
+  lastSaved: null
 };
 
-const timeState = { index: 0 };
-
-const inventorySlot = document.getElementById("inventorySlot");
-const inventoryMenu = document.getElementById("inventoryMenu");
-const useActionButton = document.getElementById("useActionButton");
-const detailPanel = document.getElementById("detailPanel");
-const diaryPanel = document.getElementById("diaryPanel");
-const toast = document.getElementById("toast");
-const routineButton = document.getElementById("routineButton");
-const diaryButton = document.getElementById("diaryButton");
-const screenFade = document.getElementById("screenFade");
+const mainMenu = document.getElementById("mainMenu");
+const settingsPanel = document.getElementById("settingsPanel");
+const gameScreen = document.getElementById("gameScreen");
 const timeLabel = document.getElementById("timeLabel");
 const statusValue = document.getElementById("statusValue");
+const toast = document.getElementById("toast");
+const screenFade = document.getElementById("screenFade");
+const diaryPanel = document.getElementById("diaryPanel");
+const detailPanel = document.getElementById("detailPanel");
 const detailTitle = document.getElementById("detailTitle");
 const detailText = document.getElementById("detailText");
 const detailActions = document.getElementById("detailActions");
+const inventoryMenu = document.getElementById("inventoryMenu");
+const inventoryBox = document.getElementById("inventoryBox");
+const useActionButton = document.getElementById("useActionButton");
+const diaryButton = document.getElementById("diaryButton");
+const fullscreenToggle = document.getElementById("fullscreenToggle");
+const changeTimeBtn = document.getElementById("changeTimeBtn");
+const hasMenu = Boolean(mainMenu);
+const hasGameScreen = Boolean(gameScreen);
 
 function showToast(message) {
   toast.textContent = message;
@@ -34,14 +42,78 @@ function showToast(message) {
   showToast.timer = setTimeout(() => toast.classList.remove("show"), 1600);
 }
 
-function updateInventoryUI() {
-  const hasItems = inventoryState.items.length > 0;
-  inventorySlot.classList.toggle("empty", !hasItems);
-  inventorySlot.innerHTML = hasItems
-    ? `<span class="tiny">${inventoryState.items[0]}</span>`
-    : '<span class="tiny">Inventario</span>';
+function setScreen(name) {
+  state.screen = name;
+  if (mainMenu) mainMenu.classList.toggle("active", name === "menu");
+  if (settingsPanel) settingsPanel.classList.toggle("visible", name === "settings");
+  if (gameScreen) gameScreen.classList.toggle("active", name === "game");
+}
 
-  useActionButton.disabled = !hasItems;
+function saveGame() {
+  try {
+    localStorage.setItem("routineSave", JSON.stringify({
+      timeIndex: state.timeIndex,
+      inventory: state.inventory,
+      selectedInventory: state.selectedInventory,
+      mode: state.mode
+    }));
+  } catch (error) {
+    console.warn("No se pudo guardar la partida:", error);
+  }
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem("routineSave");
+    if (!raw) return false;
+
+    const data = JSON.parse(raw);
+    state.timeIndex = data.timeIndex ?? 0;
+    state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
+    state.selectedInventory = data.selectedInventory ?? null;
+    state.mode = data.mode ?? "look";
+    return true;
+  } catch (error) {
+    console.warn("No se pudo cargar la partida:", error);
+    return false;
+  }
+}
+
+function updateStatusUI() {
+  const currentStatus = statusMap[state.timeIndex];
+  timeLabel.textContent = timeLabels[state.timeIndex];
+  statusValue.textContent = currentStatus.label;
+  statusValue.style.color = currentStatus.color;
+  statusValue.style.borderColor = currentStatus.color;
+  statusValue.style.background = `${currentStatus.color}20`;
+}
+
+function updateInventoryUI() {
+  inventoryBox.innerHTML = "";
+
+  for (let i = 0; i < 6; i += 1) {
+    const item = state.inventory[i] || "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `slot ${item ? "" : "empty"}`;
+    button.textContent = item || "Vacío";
+    button.classList.toggle("selected", item && state.selectedInventory === item);
+
+    if (item) {
+      button.addEventListener("click", () => {
+        state.selectedInventory = state.selectedInventory === item ? null : item;
+        updateInventoryUI();
+        useActionButton.disabled = !state.selectedInventory;
+        showToast(state.selectedInventory ? `${item} seleccionado` : "Selección cancelada");
+      });
+    }
+
+    inventoryBox.appendChild(button);
+  }
+
+  const hasSelected = Boolean(state.selectedInventory);
+  useActionButton.disabled = !hasSelected;
+  useActionButton.classList.toggle("active", hasSelected && state.mode === "use");
 }
 
 function toggleInventoryMenu(forceOpen) {
@@ -49,14 +121,10 @@ function toggleInventoryMenu(forceOpen) {
   inventoryMenu.classList.toggle("open", shouldOpen);
 }
 
-function setTime(index) {
-  timeState.index = (index + timeLabels.length) % timeLabels.length;
-  timeLabel.textContent = timeLabels[timeState.index];
-  const status = statusMap[timeState.index];
-  statusValue.textContent = status.label;
-  statusValue.style.color = status.color;
-  statusValue.style.borderColor = `${status.color}55`;
-  statusValue.style.background = `${status.color}1a`;
+function updateActionButtons() {
+  document.querySelectorAll(".action-btn").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === state.mode);
+  });
 }
 
 function openDetail(item) {
@@ -71,18 +139,24 @@ function openDetail(item) {
   actions.forEach((action) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = action.trim();
     button.className = "detail-action";
+    button.textContent = action.trim();
     button.addEventListener("click", () => {
       showToast(`${action.trim()} en ${name}`);
+
       if (name === "Casillero" && action.trim() === "Abrir") {
-        inventoryState.items.push("Tarjeta");
-        updateInventoryUI();
-        showToast("¡Objetos añadidos al inventario!");
+        if (!state.inventory.includes("Tarjeta")) {
+          state.inventory.push("Tarjeta");
+          updateInventoryUI();
+          showToast("Tarjeta añadida");
+        }
       }
+
       if (name === "Nota" && action.trim() === "Leer") {
         diaryPanel.classList.add("visible");
       }
+
+      saveGame();
     });
     detailActions.appendChild(button);
   });
@@ -90,70 +164,238 @@ function openDetail(item) {
   detailPanel.classList.add("visible");
 }
 
-function closeDetail() {
+function closePanels() {
   detailPanel.classList.remove("visible");
+  diaryPanel.classList.remove("visible");
+  settingsPanel.classList.remove("visible");
+  if (state.screen === "game") {
+    setScreen("game");
+  }
 }
 
-const interactiveObjects = document.querySelectorAll(".object");
-interactiveObjects.forEach((item) => {
-  item.addEventListener("click", (event) => {
-    event.stopPropagation();
-    openDetail(item);
-  });
-});
-
-document.getElementById("closePanel").addEventListener("click", closeDetail);
-
-document.addEventListener("click", (event) => {
-  if (!event.target.closest(".object") && !event.target.closest(".detail-panel")) {
-    closeDetail();
-  }
-  if (!event.target.closest("#inventorySlot") && !event.target.closest(".inventory-menu") && !event.target.closest(".inventory-item")) {
-    toggleInventoryMenu(false);
-  }
-});
-
-inventorySlot.addEventListener("click", (event) => {
-  event.stopPropagation();
-  toggleInventoryMenu();
-});
-
-inventoryMenu.querySelectorAll(".inventory-item").forEach((button) => {
-  button.addEventListener("click", () => {
-    const action = button.dataset.action;
-    if (action === "use" && inventoryState.items.length) {
-      showToast(`Usando ${inventoryState.items[0]}`);
-    }
-    if (action === "combine") {
-      showToast("Combinar objetos");
-    }
-    if (action === "discard") {
-      inventoryState.items.pop();
-      updateInventoryUI();
-      showToast("Objeto descartado");
-    }
-    toggleInventoryMenu(false);
-  });
-});
-
-routineButton.addEventListener("click", () => {
+function changeTurn() {
   screenFade.classList.add("visible");
   setTimeout(() => {
-    setTime(timeState.index + 1);
+    state.timeIndex = (state.timeIndex + 1) % timeLabels.length;
+    updateStatusUI();
+    saveGame();
     screenFade.classList.remove("visible");
-    showToast(`Turno: ${timeLabels[timeState.index]}`);
-  }, 500);
+    showToast(`Turno: ${timeLabels[state.timeIndex]}`);
+  }, 400);
+}
+
+document.querySelectorAll(".pixel-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    const action = button.dataset.action;
+
+    if (action === "play") {
+      saveGame();
+      window.location.href = "../juego/escape room.html";
+    }
+
+    if (action === "continue") {
+      const loaded = loadGame();
+      if (!loaded) {
+        showToast("No hay guardado");
+        return;
+      }
+      window.location.href = "../juego/escape room.html";
+    }
+
+    if (action === "settings") {
+      setScreen("settings");
+      if (settingsPanel) settingsPanel.classList.add("visible");
+    }
+
+    if (action === "backMenu") {
+      setScreen("menu");
+      if (settingsPanel) settingsPanel.classList.remove("visible");
+    }
+
+    if (action === "exit") {
+      if (window.close) {
+        window.close();
+      } else {
+        window.location.href = "about:blank";
+      }
+    }
+  });
+});
+
+changeTimeBtn.addEventListener("click", changeTurn);
+
+document.querySelectorAll(".action-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    const nextMode = button.dataset.mode || "look";
+    state.mode = nextMode;
+    updateActionButtons();
+    showToast(nextMode === "look" ? "Modo mirar" : nextMode === "examine" ? "Modo examinar" : "Modo usar");
+  });
+});
+
+useActionButton.addEventListener("click", () => {
+  if (!state.selectedInventory) {
+    showToast("Selecciona un objeto");
+    return;
+  }
+  state.mode = "use";
+  updateActionButtons();
+  showToast(`Usar ${state.selectedInventory}`);
 });
 
 diaryButton.addEventListener("click", () => {
   diaryPanel.classList.toggle("visible");
 });
 
-useActionButton.addEventListener("click", () => {
-  if (inventoryState.items.length) {
-    showToast(`Usar ${inventoryState.items[0]}`);
+document.getElementById("closePanel").addEventListener("click", () => {
+  detailPanel.classList.remove("visible");
+});
+
+document.addEventListener("click", (event) => {
+  const clickedInventory = event.target.closest(".slot");
+  const clickedMenuItem = event.target.closest(".inventory-item");
+
+  if (!event.target.closest(".object") && !event.target.closest(".detail-panel") && !clickedInventory) {
+    detailPanel.classList.remove("visible");
+  }
+
+  if (!event.target.closest("#inventoryMenu") && !event.target.closest(".slot")) {
+    inventoryMenu.classList.remove("open");
+  }
+
+  if (clickedMenuItem) {
+    const action = clickedMenuItem.dataset.action;
+    if (action === "use") {
+      if (!state.selectedInventory) {
+        showToast("No hay objeto seleccionado");
+      } else {
+        showToast(`Usar ${state.selectedInventory}`);
+      }
+    }
+
+    if (action === "combine") {
+      showToast("Combinar objetos");
+    }
+
+    if (action === "discard") {
+      if (state.selectedInventory) {
+        state.inventory = state.inventory.filter((item) => item !== state.selectedInventory);
+        state.selectedInventory = null;
+        updateInventoryUI();
+        showToast("Objeto descartado");
+      }
+    }
+
+    inventoryMenu.classList.remove("open");
   }
 });
 
-updateInventoryUI();
-setTime(0);
+const interactiveObjects = document.querySelectorAll(".object");
+interactiveObjects.forEach((item) => {
+  item.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (state.mode === "use" && state.selectedInventory) {
+      showToast(`Usar ${state.selectedInventory} en ${item.dataset.name}`);
+      saveGame();
+      return;
+    }
+    openDetail(item);
+  });
+});
+
+inventoryBox.addEventListener("click", (event) => {
+  const slot = event.target.closest(".slot");
+  if (!slot || slot.classList.contains("empty")) return;
+  const itemName = slot.textContent.trim();
+  state.selectedInventory = state.selectedInventory === itemName ? null : itemName;
+  updateInventoryUI();
+  useActionButton.disabled = !state.selectedInventory;
+  showToast(state.selectedInventory ? `${itemName} seleccionado` : "Selección cancelada");
+});
+
+const inventoryTrigger = document.getElementById("inventoryBox");
+inventoryTrigger.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  toggleInventoryMenu();
+});
+
+inventoryTrigger.addEventListener("click", (event) => {
+  const slot = event.target.closest(".slot");
+  if (!slot) {
+    toggleInventoryMenu(false);
+  }
+});
+
+inventoryTrigger.addEventListener("dblclick", () => {
+  toggleInventoryMenu();
+});
+
+document.getElementById("inventoryBox").addEventListener("click", (event) => {
+  if (event.target.closest(".slot.empty")) {
+    toggleInventoryMenu(false);
+  }
+});
+
+const settingsButtons = document.querySelectorAll("[data-action='backMenu']");
+settingsButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    setScreen("menu");
+    settingsPanel.classList.remove("visible");
+  });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (settingsPanel.classList.contains("visible")) {
+      setScreen("menu");
+      settingsPanel.classList.remove("visible");
+    }
+    if (diaryPanel.classList.contains("visible")) {
+      diaryPanel.classList.remove("visible");
+    }
+    if (detailPanel.classList.contains("visible")) {
+      detailPanel.classList.remove("visible");
+    }
+  }
+
+  if (event.key === "Enter" && state.screen === "menu") {
+    setScreen("game");
+  }
+});
+
+fullscreenToggle.addEventListener("change", () => {
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen();
+  } else if (document.exitFullscreen) {
+    document.exitFullscreen();
+  }
+});
+
+function initialize() {
+  state.inventory = ["Llave", "Tarjeta"];
+  state.timeIndex = 0;
+  state.selectedInventory = null;
+  state.mode = "look";
+
+  if (timeLabel && statusValue) {
+    updateStatusUI();
+  }
+
+  if (inventoryBox) {
+    updateInventoryUI();
+  }
+
+  if (document.querySelectorAll(".action-btn").length) {
+    updateActionButtons();
+  }
+
+  saveGame();
+
+  if (hasMenu) {
+    setScreen("menu");
+  } else if (hasGameScreen) {
+    setScreen("game");
+  }
+}
+
+initialize();
