@@ -10,7 +10,7 @@ const state = {
   mode: "look",
   timeIndex: 0,
   selectedInventory: null,
-  inventory: ["Llave", "Tarjeta"],
+  inventory: [],
   lastSaved: null
 };
 
@@ -202,6 +202,7 @@ document.querySelectorAll(".pixel-btn").forEach((button) => {
     const action = button.dataset.action;
 
     if (action === "play") {
+      resetState();
       saveGame();
       window.location.href = "../juego/escape room.html";
     }
@@ -382,11 +383,19 @@ fullscreenToggle.addEventListener("change", () => {
   }
 });
 
-function initialize() {
-  state.inventory = ["Llave", "Tarjeta"];
+function resetState() {
   state.timeIndex = 0;
+  state.inventory = [];
   state.selectedInventory = null;
   state.mode = "look";
+}
+
+function initialize() {
+  const loaded = loadGame();
+
+  if (!loaded) {
+    resetState();
+  }
 
   if (timeLabel && statusValue) {
     updateStatusUI();
@@ -399,8 +408,6 @@ function initialize() {
   if (document.querySelectorAll(".action-btn").length) {
     updateActionButtons();
   }
-
-  saveGame();
 
   if (hasMenu) {
     setScreen("menu");
