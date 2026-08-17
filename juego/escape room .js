@@ -31,9 +31,17 @@ const inventoryBox = document.getElementById("inventoryBox");
 const useActionButton = document.getElementById("useActionButton");
 const diaryButton = document.getElementById("diaryButton");
 const fullscreenToggle = document.getElementById("fullscreenToggle");
-const changeTimeBtn = document.getElementById("changeTimeBtn");
 const hasMenu = Boolean(mainMenu);
 const hasGameScreen = Boolean(gameScreen);
+
+function applyRoutineChange(index, label, message) {
+  if (typeof index !== "number") return;
+
+  state.timeIndex = index;
+  updateStatusUI();
+  saveGame();
+  showToast(message || `${label} activado`);
+}
 
 function showToast(message) {
   toast.textContent = message;
@@ -152,6 +160,22 @@ function openDetail(item) {
         }
       }
 
+      if (name === "Calendario" && action.trim() === "Girar") {
+        applyRoutineChange((state.timeIndex + 1) % timeLabels.length, timeLabels[(state.timeIndex + 1) % timeLabels.length], `Turno cambiado a ${timeLabels[(state.timeIndex + 1) % timeLabels.length]}`);
+      }
+
+      if (name === "Enchufe" && action.trim() === "Accionar") {
+        applyRoutineChange(0, "Mañana", "La luz vuelve a encenderse; ahora es Mañana");
+      }
+
+      if (name === "Puerta" && action.trim() === "Abrir") {
+        if (state.inventory.includes("Tarjeta")) {
+          applyRoutineChange(0, "Mañana", "La puerta se desbloquea con la tarjeta en horario de luz");
+        } else {
+          showToast("Falta la tarjeta");
+        }
+      }
+
       if (name === "Nota" && action.trim() === "Leer") {
         diaryPanel.classList.add("visible");
       }
@@ -171,17 +195,6 @@ function closePanels() {
   if (state.screen === "game") {
     setScreen("game");
   }
-}
-
-function changeTurn() {
-  screenFade.classList.add("visible");
-  setTimeout(() => {
-    state.timeIndex = (state.timeIndex + 1) % timeLabels.length;
-    updateStatusUI();
-    saveGame();
-    screenFade.classList.remove("visible");
-    showToast(`Turno: ${timeLabels[state.timeIndex]}`);
-  }, 400);
 }
 
 document.querySelectorAll(".pixel-btn").forEach((button) => {
@@ -221,8 +234,6 @@ document.querySelectorAll(".pixel-btn").forEach((button) => {
     }
   });
 });
-
-changeTimeBtn.addEventListener("click", changeTurn);
 
 document.querySelectorAll(".action-btn").forEach((button) => {
   button.addEventListener("click", () => {
